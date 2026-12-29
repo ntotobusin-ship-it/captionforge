@@ -3,60 +3,83 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>CaptionForge — Meme & Caption Generator</title>
+  <title>CaptionForge – Meme & Caption Generator</title>
   <style>
     :root { color-scheme: dark; font-family: system-ui, -apple-system, sans-serif; }
     body { margin: 0; background: #0f1115; color: #f3f4f6; display: grid; place-items: center; min-height: 100vh; padding: 16px; }
     .app { width: 100%; max-width: 900px; display: grid; gap: 16px; }
     .panel { background: #171a21; border: 1px solid #262b36; border-radius: 12px; padding: 16px; display: grid; gap: 12px; }
-    .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+    .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
     select, input, button { background: #0f1115; color: #f3f4f6; border: 1px solid #323947; border-radius: 8px; padding: 10px 12px; font-size: 14px; }
     button { background: #2563eb; border-color: #2563eb; font-weight: 600; cursor: pointer; }
     button:hover { background: #1d4ed8; }
-    canvas { width: 100%; height: auto; border-radius: 10px; background: #000; display: block; }
+    canvas { width: 100%; max-height: 75vh; object-fit: contain; border-radius: 10px; background: #000; display: block; margin: 0 auto; }
     .meta { font-size: 12px; color: #9ca3af; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
   </style>
 </head>
 <body>
-  <main class="app">
-    <section class="panel">
+  <div class="app">
+    <div class="panel">
       <div class="row">
-        <select id="templateSelect" aria-label="Meme template"></select>
-        <input id="topText" type="text" placeholder="Top caption..." />
-        <input id="bottomText" type="text" placeholder="Bottom caption..." />
-        <button id="downloadBtn" type="button">Download PNG</button>
+        <select id="template"></select>
+        <select id="ratio">
+          <option value="original">Ratio: Original</option>
+          <option value="1:1">Ratio: 1:1 (Square)</option>
+          <option value="9:16">Ratio: 9:16 (Shorts/Reels)</option>
+          <option value="4:5">Ratio: 4:5 (Portrait)</option>
+          <option value="16:9">Ratio: 16:9 (Landscape)</option>
+        </select>
+        <input id="top" type="text" placeholder="Top caption..." />
+        <input id="bottom" type="text" placeholder="Bottom caption..." />
+        <button id="download">Download PNG</button>
       </div>
       <div class="meta">
         <span id="status">Loading templates...</span>
-        <span id="updatedAt"></span>
+        <span id="updated"></span>
       </div>
-    </section>
-    <section class="panel">
-      <canvas id="canvas" width="800" height="600"></canvas>
-    </section>
-  </main>
+    </div>
+
+    <div class="panel">
+      <canvas id="canvas"></canvas>
+    </div>
+  </div>
 
   <script>
-    const canvas = document.getElementById("canvas");
-    const ctx = canvas.getContext("2d");
-    const selectEl = document.getElementById("templateSelect");
-    const topEl = document.getElementById("topText");
-    const bottomEl = document.getElementById("bottomText");
-    const downloadEl = document.getElementById("downloadBtn");
-    const statusEl = document.getElementById("status");
-    const updatedEl = document.getElementById("updatedAt");
+    const els = {
+      template: document.getElementById('template'),
+      ratio: document.getElementById('ratio'),
+      top: document.getElementById('top'),
+      bottom: document.getElementById('bottom'),
+      download: document.getElementById('download'),
+      status: document.getElementById('status'),
+      updated: document.getElementById('updated'),
+      canvas: document.getElementById('canvas')
+    };
+    const ctx = els.canvas.getContext('2d');
+    let memes = [];
+    let currentImg = null;
 
-    let templates = [];
-    let currentImg = new Image();
-    currentImg.crossOrigin = "anonymous";
+    function getCanvasSize(img, ratio) {
+      const base = 1080;
+      if (ratio === '1:1') return { w: base, h: base };
+      if (ratio === '9:16') return { w: base, h: 1920 };
+      if (ratio === '4:5') return { w: base, h: 1350 };
+      if (ratio === '16:9') return { w: 1920, h: base };
+      return { w: img.naturalWidth, h: img.naturalHeight };
+    }
 
-    function drawWrappedText(text, x, y, maxWidth, lineHeight, alignBaseline) {
-      const upper = text.trim().toUpperCase();
-      if (!upper) return;
-      const words = upper.split(/\s+/);
+    function drawText(text, y, maxWidth, fontSize) {
+      if (!text) return;
+      ctx.font = `900 ${fontSize}px Impact, "Arial Black", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = Math.max(4, fontSize / 8);
+      ctx.strokeStyle = '#000';
+      ctx.fillStyle = '#fff';
+
+      const words = text.toUpperCase().split(' ');
       const lines = [];
-      let line = "";
-
+      let line = '';
       for (const word of words) {
         const test = line ? `${line} ${word}` : word;
         if (ctx.measureText(test).width > maxWidth && line) {
@@ -68,90 +91,85 @@
       }
       if (line) lines.push(line);
 
-      ctx.textAlign = "center";
-      ctx.textBaseline = alignBaseline;
-      ctx.lineJoin = "round";
-      ctx.strokeStyle = "#000";
-      ctx.fillStyle = "#fff";
-
-      if (alignBaseline === "bottom") {
-        lines.reverse().forEach((l, i) => {
-          const ly = y - i * lineHeight;
-          ctx.strokeText(l, x, ly);
-          ctx.fillText(l, x, ly);
-        });
-      } else {
-        lines.forEach((l, i) => {
-          const ly = y + i * lineHeight;
-          ctx.strokeText(l, x, ly);
-          ctx.fillText(l, x, ly);
-        });
-      }
+      const lineHeight = fontSize * 1.1;
+      lines.forEach((l, i) => {
+        const ly = y + i * lineHeight;
+        ctx.strokeText(l, els.canvas.width / 2, ly);
+        ctx.fillText(l, els.canvas.width / 2, ly);
+      });
     }
 
     function render() {
-      if (!currentImg.complete || !currentImg.naturalWidth) return;
-      const maxW = 900;
-      const scale = Math.min(1, maxW / currentImg.naturalWidth);
-      canvas.width = Math.round(currentImg.naturalWidth * scale);
-      canvas.height = Math.round(currentImg.naturalHeight * scale);
+      if (!currentImg) return;
+      const { w, h } = getCanvasSize(currentImg, els.ratio.value);
+      els.canvas.width = w;
+      els.canvas.height = h;
 
-      ctx.drawImage(currentImg, 0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, w, h);
 
-      const fontSize = Math.max(24, Math.round(canvas.width * 0.065));
-      ctx.font = `900 ${fontSize}px Impact, "Arial Black", sans-serif`;
-      ctx.lineWidth = Math.max(4, Math.round(fontSize * 0.14));
+      // Fit image inside selected ratio without cropping
+      const scale = Math.min(w / currentImg.naturalWidth, h / currentImg.naturalHeight);
+      const dw = currentImg.naturalWidth * scale;
+      const dh = currentImg.naturalHeight * scale;
+      const dx = (w - dw) / 2;
+      const dy = (h - dh) / 2;
+      ctx.drawImage(currentImg, dx, dy, dw, dh);
 
-      const pad = Math.round(canvas.height * 0.04);
-      drawWrappedText(topEl.value, canvas.width / 2, pad, canvas.width * 0.92, fontSize * 1.12, "top");
-      drawWrappedText(bottomEl.value, canvas.width / 2, canvas.height - pad, canvas.width * 0.92, fontSize * 1.12, "bottom");
+      const fontSize = Math.max(28, Math.floor(w / 14));
+      const pad = Math.floor(h * 0.06);
+      drawText(els.top.value, pad + fontSize * 0.5, w * 0.9, fontSize);
+
+      const bottomText = els.bottom.value.trim();
+      if (bottomText) {
+        drawText(bottomText, h - pad - fontSize * 0.2, w * 0.9, fontSize);
+      }
     }
 
-    function loadTemplate(meme) {
-      statusEl.textContent = `Loaded: ${meme.name}`;
-      currentImg = new Image();
-      currentImg.crossOrigin = "anonymous";
-      currentImg.onload = render;
-      currentImg.onerror = () => {
-        statusEl.textContent = "Image blocked by CORS or failed to load. Try another template.";
+    function loadTemplate(index) {
+      const m = memes[index];
+      if (!m) return;
+      els.status.textContent = `Loading: ${m.name}...`;
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        currentImg = img;
+        els.status.textContent = `Loaded: ${m.name}`;
+        render();
       };
-      currentImg.src = meme.url;
+      img.onerror = () => {
+        els.status.textContent = `Failed to load image: ${m.name}`;
+      };
+      img.src = m.url;
     }
 
     async function init() {
       try {
-        const res = await fetch("./memes.json", { cache: "no-store" });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const res = await fetch('./memes.json', { cache: 'no-store' });
         const data = await res.json();
-        templates = Array.isArray(data.memes) ? data.memes : [];
-        if (data.updatedAt) updatedEl.textContent = `Templates updated: ${new Date(data.updatedAt).toLocaleDateString()}`;
-
-        selectEl.innerHTML = templates
+        memes = data.memes || data || [];
+        els.updated.textContent = data.updated
+          ? `Templates updated: ${new Date(data.updated).toLocaleDateString()}`
+          : '';
+        els.template.innerHTML = memes
           .map((m, i) => `<option value="${i}">${m.name}</option>`)
-          .join("");
-
-        if (templates.length > 0) loadTemplate(templates[0]);
-        else statusEl.textContent = "No templates found in memes.json.";
+          .join('');
+        if (memes.length) loadTemplate(0);
       } catch (err) {
-        statusEl.textContent = `Failed to load memes.json (${err.message}). Run the Update Memes Daily workflow first.`;
+        els.status.textContent = 'Error loading memes.json';
       }
     }
 
-    selectEl.addEventListener("change", () => {
-      const meme = templates[Number(selectEl.value)];
-      if (meme) loadTemplate(meme);
-    });
-    topEl.addEventListener("input", render);
-    bottomEl.addEventListener("input", render);
-    downloadEl.addEventListener("click", () => {
-      try {
-        const link = document.createElement("a");
-        link.download = "captionforge-meme.png";
-        link.href = canvas.toDataURL("image/png");
-        link.click();
-      } catch {
-        statusEl.textContent = "Export blocked by browser CORS policy on this template.";
-      }
+    els.template.addEventListener('change', (e) => loadTemplate(e.target.value));
+    els.ratio.addEventListener('change', render);
+    els.top.addEventListener('input', render);
+    els.bottom.addEventListener('input', render);
+    els.download.addEventListener('click', () => {
+      if (!currentImg) return;
+      const a = document.createElement('a');
+      a.download = `captionforge-${Date.now()}.png`;
+      a.href = els.canvas.toDataURL('image/png');
+      a.click();
     });
 
     init();
