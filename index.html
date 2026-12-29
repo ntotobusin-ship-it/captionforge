@@ -3,22 +3,44 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>CaptionForge – Meme & Caption Generator</title>
+  <title>CaptionForge – Free Meme & Caption Generator</title>
+  <meta name="description" content="Create and download viral memes instantly with daily updated templates and aspect ratios for Reels, Shorts, and feeds." />
+  <!-- Open Graph / Social Share Preview -->
+  <meta property="og:title" content="CaptionForge – Free Meme & Caption Generator" />
+  <meta property="og:description" content="Create and download viral memes instantly in 1:1, 9:16, 4:5, and 16:9. Updated daily." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://captionforge.ntotobusin.workers.dev" />
+  <meta name="twitter:card" content="summary_large_image" />
   <style>
     :root { color-scheme: dark; font-family: system-ui, -apple-system, sans-serif; }
     body { margin: 0; background: #0f1115; color: #f3f4f6; display: grid; place-items: center; min-height: 100vh; padding: 16px; }
     .app { width: 100%; max-width: 900px; display: grid; gap: 16px; }
     .panel { background: #171a21; border: 1px solid #262b36; border-radius: 12px; padding: 16px; display: grid; gap: 12px; }
-    .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+    .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
     select, input, button { background: #0f1115; color: #f3f4f6; border: 1px solid #323947; border-radius: 8px; padding: 10px 12px; font-size: 14px; }
     button { background: #2563eb; border-color: #2563eb; font-weight: 600; cursor: pointer; }
     button:hover { background: #1d4ed8; }
     canvas { width: 100%; max-height: 75vh; object-fit: contain; border-radius: 10px; background: #000; display: block; margin: 0 auto; }
     .meta { font-size: 12px; color: #9ca3af; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+    /* Ad Slots (kept strictly outside canvas export path) */
+    .ad-slot {
+      min-height: 90px;
+      border: 1px dashed #262b36;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      color: #6b7280;
+      font-size: 12px;
+      text-align: center;
+      padding: 8px;
+    }
   </style>
 </head>
 <body>
   <div class="app">
+    <!-- Top Ad Slot: Paste your AdSense / ad network script here -->
+    <div class="ad-slot" id="ad-top">Ad Space (Top Banner – 728x90 / Responsive)</div>
+
     <div class="panel">
       <div class="row">
         <select id="template"></select>
@@ -28,6 +50,10 @@
           <option value="9:16">Ratio: 9:16 (Shorts/Reels)</option>
           <option value="4:5">Ratio: 4:5 (Portrait)</option>
           <option value="16:9">Ratio: 16:9 (Landscape)</option>
+        </select>
+        <select id="fit">
+          <option value="contain">Fit (No Crop)</option>
+          <option value="cover">Fill (Crop Edges)</option>
         </select>
         <input id="top" type="text" placeholder="Top caption..." />
         <input id="bottom" type="text" placeholder="Bottom caption..." />
@@ -42,12 +68,16 @@
     <div class="panel">
       <canvas id="canvas"></canvas>
     </div>
+
+    <!-- Bottom Ad Slot: Paste your AdSense / ad network script here -->
+    <div class="ad-slot" id="ad-bottom">Ad Space (Bottom Banner – Responsive)</div>
   </div>
 
   <script>
     const els = {
       template: document.getElementById('template'),
       ratio: document.getElementById('ratio'),
+      fit: document.getElementById('fit'),
       top: document.getElementById('top'),
       bottom: document.getElementById('bottom'),
       download: document.getElementById('download'),
@@ -68,7 +98,7 @@
       return { w: img.naturalWidth, h: img.naturalHeight };
     }
 
-    function drawText(text, y, maxWidth, fontSize) {
+    function drawTextBlock(text, anchor, maxWidth, fontSize, canvasH, pad) {
       if (!text) return;
       ctx.font = `900 ${fontSize}px Impact, "Arial Black", sans-serif`;
       ctx.textAlign = 'center';
@@ -92,8 +122,12 @@
       if (line) lines.push(line);
 
       const lineHeight = fontSize * 1.1;
+      const startY = anchor === 'top'
+        ? pad + fontSize * 0.8
+        : canvasH - pad - (lines.length - 1) * lineHeight;
+
       lines.forEach((l, i) => {
-        const ly = y + i * lineHeight;
+        const ly = startY + i * lineHeight;
         ctx.strokeText(l, els.canvas.width / 2, ly);
         ctx.fillText(l, els.canvas.width / 2, ly);
       });
@@ -108,8 +142,10 @@
       ctx.fillStyle = '#000';
       ctx.fillRect(0, 0, w, h);
 
-      // Fit image inside selected ratio without cropping
-      const scale = Math.min(w / currentImg.naturalWidth, h / currentImg.naturalHeight);
+      const scale = els.fit.value === 'cover'
+        ? Math.max(w / currentImg.naturalWidth, h / currentImg.naturalHeight)
+        : Math.min(w / currentImg.naturalWidth, h / currentImg.naturalHeight);
+
       const dw = currentImg.naturalWidth * scale;
       const dh = currentImg.naturalHeight * scale;
       const dx = (w - dw) / 2;
@@ -117,13 +153,9 @@
       ctx.drawImage(currentImg, dx, dy, dw, dh);
 
       const fontSize = Math.max(28, Math.floor(w / 14));
-      const pad = Math.floor(h * 0.06);
-      drawText(els.top.value, pad + fontSize * 0.5, w * 0.9, fontSize);
-
-      const bottomText = els.bottom.value.trim();
-      if (bottomText) {
-        drawText(bottomText, h - pad - fontSize * 0.2, w * 0.9, fontSize);
-      }
+      const pad = Math.floor(h * 0.05);
+      drawTextBlock(els.top.value.trim(), 'top', w * 0.9, fontSize, h, pad);
+      drawTextBlock(els.bottom.value.trim(), 'bottom', w * 0.9, fontSize, h, pad);
     }
 
     function loadTemplate(index) {
@@ -162,6 +194,7 @@
 
     els.template.addEventListener('change', (e) => loadTemplate(e.target.value));
     els.ratio.addEventListener('change', render);
+    els.fit.addEventListener('change', render);
     els.top.addEventListener('input', render);
     els.bottom.addEventListener('input', render);
     els.download.addEventListener('click', () => {
