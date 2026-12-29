@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CaptionForge — Meme & Caption Generator</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #0f1115; color: #f3f4f6; display: grid; place-items: center; min-height: 100vh; padding: 16px; }
+    .app { width: 100%; max-width: 900px; display: grid; gap: 16px; }
+    .panel { background: #171a21; border: 1px solid #262b36; border-radius: 12px; padding: 16px; display: grid; gap: 12px; }
+    .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+    select, input, button { background: #0f1115; color: #f3f4f6; border: 1px solid #323947; border-radius: 8px; padding: 10px 12px; font-size: 14px; }
+    button { background: #2563eb; border-color: #2563eb; font-weight: 600; cursor: pointer; }
+    button:hover { background: #1d4ed8; }
+    canvas { width: 100%; height: auto; border-radius: 10px; background: #000; display: block; }
+    .meta { font-size: 12px; color: #9ca3af; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <section class="panel">
+      <div class="row">
+        <select id="templateSelect" aria-label="Meme template"></select>
+        <input id="topText" type="text" placeholder="Top caption..." />
+        <input id="bottomText" type="text" placeholder="Bottom caption..." />
+        <button id="downloadBtn" type="button">Download PNG</button>
+      </div>
+      <div class="meta">
+        <span id="status">Loading templates...</span>
+        <span id="updatedAt"></span>
+      </div>
+    </section>
+    <section class="panel">
+      <canvas id="canvas" width="800" height="600"></canvas>
+    </section>
+  </main>
+
+  <script>
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+    const selectEl = document.getElementById("templateSelect");
+    const topEl = document.getElementById("topText");
+    const bottomEl = document.getElementById("bottomText");
+    const downloadEl = document.getElementById("downloadBtn");
+    const statusEl = document.getElementById("status");
+    const updatedEl = document.getElementById("updatedAt");
+
+    let templates = [];
+    let currentImg = new Image();
+    currentImg.crossOrigin = "anonymous";
+
+    function drawWrappedText(text, x, y, maxWidth, lineHeight, alignBaseline) {
+      const upper = text.trim().toUpperCase();
+      if (!upper) return;
+      const words = upper.split(/\s+/);
+      const lines = [];
+      let line = "";
+
+      for (const word of words) {
+        const test = line ? `${line} ${word}` : word;
+        if (ctx.measureText(test).width > maxWidth && line) {
+          lines.push(line);
+          line = word;
+        } else {
+          line = test;
+        }
+      }
+      if (line) lines.push(line);
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = alignBaseline;
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = "#000";
+      ctx.fillStyle = "#fff";
+
+      if (alignBaseline === "bottom") {
+        lines.reverse().forEach((l, i) => {
+          const ly = y - i * lineHeight;
+          ctx.strokeText(l, x, ly);
+          ctx.fillText(l, x, ly);
+        });
+      } else {
+        lines.forEach((l, i) => {
+          const ly = y + i * lineHeight;
+          ctx.strokeText(l, x, ly);
+          ctx.fillText(l, x, ly);
+        });
+      }
+    }
+
+    function render() {
+      if (!currentImg.complete || !currentImg.naturalWidth) return;
+      const maxW = 900;
+      const scale = Math.min(1, maxW / currentImg.naturalWidth);
+      canvas.width = Math.round(currentImg.naturalWidth * scale);
+      canvas.height = Math.round(currentImg.naturalHeight * scale);
+
+      ctx.drawImage(currentImg, 0, 0, canvas.width, canvas.height);
+
+      const fontSize = Math.max(24, Math.round(canvas.width * 0.065));
+      ctx.font = `900 ${fontSize}px Impact, "Arial Black", sans-serif`;
+      ctx.lineWidth = Math.max(4, Math.round(fontSize * 0.14));
+
+      const pad = Math.round(canvas.height * 0.04);
+      drawWrappedText(topEl.value, canvas.width / 2, pad, canvas.width * 0.92, fontSize * 1.12, "top");
+      drawWrappedText(bottomEl.value, canvas.width / 2, canvas.height - pad, canvas.width * 0.92, fontSize * 1.12, "bottom");
+    }
+
+    function loadTemplate(meme) {
+      statusEl.textContent = `Loaded: ${meme.name}`;
+      currentImg = new Image();
+      currentImg.crossOrigin = "anonymous";
+      currentImg.onload = render;
+      currentImg.onerror = () => {
+        statusEl.textContent = "Image blocked by CORS or failed to load. Try another template.";
+      };
+      currentImg.src = meme.url;
+    }
+
+    async function init() {
+      try {
+        const res = await fetch("./memes.json", { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        templates = Array.isArray(data.memes) ? data.memes : [];
+        if (data.updatedAt) updatedEl.textContent = `Templates updated: ${new Date(data.updatedAt).toLocaleDateString()}`;
+
+        selectEl.innerHTML = templates
+          .map((m, i) => `<option value="${i}">${m.name}</option>`)
+          .join("");
+
+        if (templates.length > 0) loadTemplate(templates[0]);
+        else statusEl.textContent = "No templates found in memes.json.";
+      } catch (err) {
+        statusEl.textContent = `Failed to load memes.json (${err.message}). Run the Update Memes Daily workflow first.`;
+      }
+    }
+
+    selectEl.addEventListener("change", () => {
+      const meme = templates[Number(selectEl.value)];
+      if (meme) loadTemplate(meme);
+    });
+    topEl.addEventListener("input", render);
+    bottomEl.addEventListener("input", render);
+    downloadEl.addEventListener("click", () => {
+      try {
+        const link = document.createElement("a");
+        link.download = "captionforge-meme.png";
+        link.href = canvas.toDataURL("image/png");
+        link.click();
+      } catch {
+        statusEl.textContent = "Export blocked by browser CORS policy on this template.";
+      }
+    });
+
+    init();
+  </script>
+</body>
+</html>
